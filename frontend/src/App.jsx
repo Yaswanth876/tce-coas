@@ -94,8 +94,6 @@ function App() {
         .catch(() => {
           handleLogout();
         });
-    } else {
-      setCurrentUser(null);
     }
   }, []);
 

@@ -36,7 +36,57 @@ function runPythonStage(stageName, args, timeout = 300000) {
     const scriptPath = fs.existsSync(configuredScriptPath)
       ? configuredScriptPath
       : fallbackScriptPath;
-    const platformCandidates = process.platform === 'win32'
+    const isWin = process.platform === 'win32';
+    const pyVenvSubpath = isWin ? path.join('Scripts', 'python.exe') : path.join('bin', 'python');
+
+    const pythonCandidates = [];
+    const addCandidate = (binPath, prefixArgs = []) => {
+      if (!binPath) return;
+      if (!pythonCandidates.some((existing) => existing.bin === binPath)) {
+        pythonCandidates.push({ bin: binPath, prefixArgs });
+      }
+    };
+
+    if (process.env.PYTHON_BIN) {
+      const rawBin = process.env.PYTHON_BIN.trim();
+      if (path.isAbsolute(rawBin)) {
+        addCandidate(rawBin);
+      } else {
+        const potentialPaths = [
+          path.resolve(defaultPythonDir, rawBin),
+          path.resolve(process.cwd(), rawBin),
+          path.resolve(defaultPythonDir, '..', rawBin)
+        ];
+        const existingPath = potentialPaths.find(p => fs.existsSync(p));
+        addCandidate(existingPath || rawBin);
+      }
+    }
+
+    // Auto-detect project virtual environments (workspace root or backend folder)
+    const wellKnownVenvs = [
+      path.resolve(defaultPythonDir, 'venv', pyVenvSubpath),
+      path.resolve(defaultPythonDir, '..', 'venv', pyVenvSubpath),
+      path.resolve(defaultPythonDir, '.venv', pyVenvSubpath),
+      path.resolve(defaultPythonDir, '..', '.venv', pyVenvSubpath)
+    ];
+    for (const venvPath of wellKnownVenvs) {
+      if (fs.existsSync(venvPath)) {
+        addCandidate(venvPath);
+      }
+    }
+
+    // Known standard Windows Python paths if installed
+    if (isWin) {
+      const userProfile = process.env.USERPROFILE || '';
+      if (userProfile) {
+        const standardPy = path.join(userProfile, 'AppData', 'Local', 'Programs', 'Python', 'Python311', 'python.exe');
+        if (fs.existsSync(standardPy)) {
+          addCandidate(standardPy);
+        }
+      }
+    }
+
+    const platformCandidates = isWin
       ? [
           { bin: 'python', prefixArgs: [] },
           { bin: 'py', prefixArgs: ['-3'] }
@@ -46,15 +96,8 @@ function runPythonStage(stageName, args, timeout = 300000) {
           { bin: 'python', prefixArgs: [] }
         ];
 
-    const pythonCandidates = [];
-    if (process.env.PYTHON_BIN) {
-      pythonCandidates.push({ bin: process.env.PYTHON_BIN, prefixArgs: [] });
-    }
-
     for (const candidate of platformCandidates) {
-      if (!pythonCandidates.some((existing) => existing.bin === candidate.bin)) {
-        pythonCandidates.push(candidate);
-      }
+      addCandidate(candidate.bin, candidate.prefixArgs);
     }
 
     if (!fs.existsSync(scriptPath)) {
@@ -77,6 +120,7 @@ function runPythonStage(stageName, args, timeout = 300000) {
       const py = spawn(candidate.bin, [...candidate.prefixArgs, scriptPath, JSON.stringify(args)], {
         env: {
           ...process.env,
+          PYTHONWARNINGS: process.env.PYTHONWARNINGS || 'ignore',
           ...(process.env.TESSERACT_CMD ? { TESSERACT_CMD: process.env.TESSERACT_CMD } : {})
         }
       });
