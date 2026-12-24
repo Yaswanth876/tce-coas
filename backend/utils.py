@@ -3,7 +3,6 @@ Utility functions used across all CO Attainment Automation stages.
 """
 
 import re
-import pandas as pd
 from pathlib import Path
 
 

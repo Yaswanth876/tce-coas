@@ -39,18 +39,22 @@ export default function ParameterSection({
       return;
     }
 
-    setValues({
-      ep: initialValues.ep || "",
-      constraint: initialValues.constraint || "",
-      ela: {
-        CO1: initialValues?.ela?.CO1 || "",
-        CO2: initialValues?.ela?.CO2 || "",
-        CO3: initialValues?.ela?.CO3 || "",
-        CO4: initialValues?.ela?.CO4 || "",
-        CO5: initialValues?.ela?.CO5 || "",
-        CO6: initialValues?.ela?.CO6 || "",
-      },
-    });
+    const timeoutId = setTimeout(() => {
+      setValues({
+        ep: initialValues.ep || "",
+        constraint: initialValues.constraint || "",
+        ela: {
+          CO1: initialValues?.ela?.CO1 || "",
+          CO2: initialValues?.ela?.CO2 || "",
+          CO3: initialValues?.ela?.CO3 || "",
+          CO4: initialValues?.ela?.CO4 || "",
+          CO5: initialValues?.ela?.CO5 || "",
+          CO6: initialValues?.ela?.CO6 || "",
+        },
+      });
+    }, 0);
+
+    return () => clearTimeout(timeoutId);
   }, [initialValues]);
 
   const isValid =

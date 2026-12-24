@@ -45,12 +45,11 @@ import {
   getActivityLogs,
   downloadReportFileByOutputId
 } from "../lib/api";
-import { pageVariants, containerVariants, cardVariants } from "../lib/animations";
+import { pageVariants } from "../lib/animations";
 
 export default function AdminDashboard() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const activeTab = searchParams.get("tab") || "overview";
-  const setActiveTab = (tab) => setSearchParams({ tab });
   const [stats, setStats] = useState({
     totalFaculty: 0,
     totalCourses: 0,
@@ -71,16 +70,9 @@ export default function AdminDashboard() {
   const [searchCourse, setSearchCourse] = useState("");
   const [filterReportStatus, setFilterReportStatus] = useState("All");
   const [searchReport, setSearchReport] = useState("");
-  const [selectedFacultyFilter, setSelectedFacultyFilter] = useState("All");
-  const [selectedCourseFilter, setSelectedCourseFilter] = useState("All");
-
   // Pagination States
   const ITEMS_PER_PAGE = 10;
   const [facultyPage, setFacultyPage] = useState(1);
-  const [coursePage, setCoursePage] = useState(1);
-  const [assignmentPage, setAssignmentPage] = useState(1);
-  const [reportPage, setReportPage] = useState(1);
-  const [logPage, setLogPage] = useState(1);
 
   // Form States
   const [showFacultyModal, setShowFacultyModal] = useState(false);
@@ -170,7 +162,10 @@ export default function AdminDashboard() {
   };
 
   useEffect(() => {
-    loadData();
+    const timeoutId = setTimeout(() => {
+      loadData();
+    }, 0);
+    return () => clearTimeout(timeoutId);
   }, []);
 
   const handleAddFacultySubmit = async (e) => {
@@ -289,13 +284,6 @@ export default function AdminDashboard() {
   // Pagination logic
   const filteredFaculty = faculty.filter(f => f.full_name.toLowerCase().includes(searchFaculty.toLowerCase()) || f.email.toLowerCase().includes(searchFaculty.toLowerCase()));
   const paginatedFaculty = filteredFaculty.slice((facultyPage - 1) * ITEMS_PER_PAGE, facultyPage * ITEMS_PER_PAGE);
-
-  const filteredCourses = courses.filter(c => c.subject_name.toLowerCase().includes(searchCourse.toLowerCase()) || c.subject_code.toLowerCase().includes(searchCourse.toLowerCase()));
-  const paginatedCourses = filteredCourses.slice((coursePage - 1) * ITEMS_PER_PAGE, coursePage * ITEMS_PER_PAGE);
-
-  const filteredReports = reports.filter(r => filterReportStatus === "All" || r.status === filterReportStatus)
-    .filter(r => (r.subjectName || "").toLowerCase().includes(searchReport.toLowerCase()) || (r.subjectCode || "").toLowerCase().includes(searchReport.toLowerCase()));
-  const paginatedReports = filteredReports.slice((reportPage - 1) * ITEMS_PER_PAGE, reportPage * ITEMS_PER_PAGE);
 
   return (
     <motion.div

@@ -226,7 +226,9 @@ export default function SubjectWorkspace({ user }) {
               CO6: String(config?.ela?.CO6 ?? ""),
             },
           });
-        } catch {}
+        } catch {
+          // Ignore restored state that is no longer valid.
+        }
 
         setStep(restoredStep);
       } catch {

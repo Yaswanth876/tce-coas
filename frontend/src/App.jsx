@@ -80,6 +80,11 @@ function App() {
     return null;
   });
 
+  const handleLogout = () => {
+    logout();
+    setCurrentUser(null);
+  };
+
   useEffect(() => {
     const token = localStorage.getItem("token") || localStorage.getItem("coas-token");
     if (token) {
@@ -113,11 +118,6 @@ function App() {
     localStorage.setItem("role", user.role);
     localStorage.setItem("userId", user.id);
     localStorage.setItem("userName", user.full_name || "");
-  };
-
-  const handleLogout = () => {
-    logout();
-    setCurrentUser(null);
   };
 
   return (

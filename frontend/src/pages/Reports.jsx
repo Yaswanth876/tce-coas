@@ -1,5 +1,5 @@
 import { CalendarDays, CircleCheck, Clock3, Download, Loader2, Send } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
@@ -40,7 +40,7 @@ export default function Reports({ user }) {
     }
   }, [success]);
 
-  const loadReports = async () => {
+  const loadReports = useCallback(async () => {
     if (!user) return;
     try {
       const data = await getFacultyReports();
@@ -48,11 +48,11 @@ export default function Reports({ user }) {
     } catch (loadError) {
       setError(loadError.message || "Failed to load reports.");
     }
-  };
+  }, [user]);
 
   useEffect(() => {
     loadReports();
-  }, [user]);
+  }, [loadReports]);
 
   const handleDownload = async (report) => {
     setDownloadingId(report.id);
