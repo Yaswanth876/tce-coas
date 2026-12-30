@@ -130,6 +130,9 @@ test('production accounts, assignment and individual file boundaries', async t =
     await call('/api/uploads/cat1', a, workbook(name, 'cat.xlsx'), 400);
   }
   await call('/api/uploads/cat1', a, workbook('formula.xlsx'), 400);
+  const spoof = workbook('cat.xlsx');
+  spoof.set('file', new Blob([fs.readFileSync(path.join(root, 'cat.xlsx'))], { type: 'text/plain' }), 'cat.xlsx');
+  await call('/api/uploads/cat1', a, spoof, 400);
   for (const [bytes, code] of [[Buffer.from('fake'), 400], [Buffer.alloc(10485761), 413]]) {
     const form = workbook('cat.xlsx');
     form.set('file', new Blob([bytes]), 'cat.xlsx');
@@ -185,6 +188,19 @@ test('production accounts, assignment and individual file boundaries', async t =
   await call('/api/admin/assignments/' + assignment.id, admin, undefined, 200, 'DELETE');
   await call('/api/reports/download/' + report.id, a, null, 403);
   assert.equal((await call('/api/reports/faculty/my-reports', a)).reports.length, 0);
+  const office = process.env.SOFFICE_BIN || (process.platform === 'win32'
+    ? 'C:\\Program Files\\LibreOffice\\program\\soffice.com' : 'libreoffice');
+  const profile = require('node:url').pathToFileURL(path.join(root, 'profile')).href;
+  const conversion = spawnSync(office, ['-env:UserInstallation=' + profile, '--headless',
+    '--convert-to', 'xls', '--outdir', root, path.join(root, 'terminal.xlsx')], { timeout: 60000 });
+  assert.equal(conversion.status, 0);
+  await call('/api/uploads/cat1', b, workbook('terminal.xls'), 400);
+  await call('/api/uploads/terminal', b, workbook('terminal.xls'), 201);
+  assert.equal((await call('/api/processing/terminal-preview', b, subject)).data.percentages.A, 50);
+  const misplaced = await Report.create({ course_id: course.id, faculty_id: second.id,
+    report_name: 'Synthetic', report_file_path: path.join(root, 'download.xlsx') });
+  await call('/api/reports/download/' + misplaced.id, b, null, 404);
+  await call('/api/reports/download-file/' + misplaced.id, admin, null, 404);
   await call('/api/admin/faculty/' + first.id + '/reset-password', admin, { password: random() });
   await call('/api/auth/me', a, null, 401);
   for (let i = 0; i < 11; i++) {
