@@ -15,6 +15,30 @@ const { updateSubjectPhase } = require('../utils/phaseTracker');
 const { recalculateExcelFormulas } = require('../utils/excelRecalculator');
 
 const { randomUUID } = require('node:crypto');
+const { unlink } = require('node:fs/promises');
+
+// Keep the slot until Python and Calc finish even if the browser disconnects.
+let busy = false;
+function job(route, handler) {
+  router.post(route, async (req, res, next) => {
+    if (busy) return res.status(429).json({ error: 'Workbook processing is busy. Retry shortly.' });
+    busy = true;
+    try {
+      await handler(req, res, next);
+    } finally {
+      busy = false;
+    }
+  });
+}
+
+async function discardIntermediate(file) {
+  if (!file) return;
+  try {
+    await unlink(file);
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.error(JSON.stringify({ event: 'intermediate_cleanup_failed' }));
+  }
+}
 
 const { checkCourseAssignment, storedFile, uploads, outputs } = require('../utils/access');
 
@@ -25,8 +49,9 @@ const getFile = async (uploaded_by, subject_id, file_type) => {
   });
 };
 
-router.post('/early-sem', async (req, res, next) => {
+job('/early-sem', async (req, res, next) => {
   const startTime = Date.now();
+  let stage3Path;
   try {
     const { subject_id } = req.body;
     const userId = req.user.id;
@@ -45,7 +70,7 @@ router.post('/early-sem', async (req, res, next) => {
     });
 
     const outputsDir = outputs;
-    const stage3Path = path.join(outputsDir, `EARLY_SEM_STAGE3_${subject_id}_${randomUUID()}.xlsx`);
+    stage3Path = path.join(outputsDir, `EARLY_SEM_STAGE3_${subject_id}_${randomUUID()}.xlsx`);
     const reportPath = path.join(outputsDir, `EARLY_SEM_REPORT_${subject_id}_${randomUUID()}.xlsx`);
 
     const stage3Result = await runStage3({
@@ -89,14 +114,19 @@ router.post('/early-sem', async (req, res, next) => {
     await updateSubjectPhase(subject_id, 1);
     await log.update({ status: 'completed', output_file: reportPath, execution_time_ms: Date.now() - startTime, completed_at: new Date() });
 
+    await discardIntermediate(stage3Path);
+    stage3Path = null;
     res.json({ status: 'success' });
   } catch (err) {
     next(err);
+  } finally {
+    await discardIntermediate(stage3Path);
   }
 });
 
-router.post('/mid-sem', async (req, res, next) => {
+job('/mid-sem', async (req, res, next) => {
   const startTime = Date.now();
+  let stage3Path;
   try {
     const { subject_id } = req.body;
     const userId = req.user.id;
@@ -121,7 +151,7 @@ router.post('/mid-sem', async (req, res, next) => {
     });
 
     const outputsDir = outputs;
-    const stage3Path = path.join(outputsDir, `MID_SEM_STAGE3_${subject_id}_${randomUUID()}.xlsx`);
+    stage3Path = path.join(outputsDir, `MID_SEM_STAGE3_${subject_id}_${randomUUID()}.xlsx`);
     const reportPath = path.join(outputsDir, `MID_SEM_REPORT_${subject_id}_${randomUUID()}.xlsx`);
 
     const stage3Result = await runStage3({
@@ -166,13 +196,17 @@ router.post('/mid-sem', async (req, res, next) => {
     await updateSubjectPhase(subject_id, 2);
     await log.update({ status: 'completed', output_file: reportPath, execution_time_ms: Date.now() - startTime, completed_at: new Date() });
 
+    await discardIntermediate(stage3Path);
+    stage3Path = null;
     res.json({ status: 'success' });
   } catch (err) {
     next(err);
+  } finally {
+    await discardIntermediate(stage3Path);
   }
 });
 
-router.post('/terminal-preview', async (req, res, next) => {
+job('/terminal-preview', async (req, res, next) => {
   try {
     const { subject_id } = req.body;
     const userId = req.user.id;
@@ -198,8 +232,9 @@ router.post('/terminal-preview', async (req, res, next) => {
   }
 });
 
-router.post('/terminal', async (req, res, next) => {
+job('/terminal', async (req, res, next) => {
   const startTime = Date.now();
+  let stage3Path;
   try {
     const { subject_id, selected_percentage } = req.body;
     const userId = req.user.id;
@@ -221,7 +256,7 @@ router.post('/terminal', async (req, res, next) => {
     });
 
     const outputsDir = outputs;
-    const stage3Path = path.join(outputsDir, `TERMINAL_STAGE3_${subject_id}_${randomUUID()}.xlsx`);
+    stage3Path = path.join(outputsDir, `TERMINAL_STAGE3_${subject_id}_${randomUUID()}.xlsx`);
     const reportPath = path.join(outputsDir, `TERMINAL_REPORT_${subject_id}_${randomUUID()}.xlsx`);
 
     const stage3Result = await runStage3({
@@ -266,9 +301,13 @@ router.post('/terminal', async (req, res, next) => {
     await updateSubjectPhase(subject_id, 3);
     await log.update({ status: 'completed', output_file: reportPath, execution_time_ms: Date.now() - startTime, completed_at: new Date() });
 
+    await discardIntermediate(stage3Path);
+    stage3Path = null;
     res.json({ status: 'success' });
   } catch (err) {
     next(err);
+  } finally {
+    await discardIntermediate(stage3Path);
   }
 });
 

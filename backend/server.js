@@ -36,7 +36,7 @@ function resolveBackendPath(configuredPath, fallbackPath) {
 // MIDDLEWARE SETUP
 // ============================================================
 
-// Logging
+// Response protections and proxy boundaries
 const { rateLimit } = require('express-rate-limit');
 const hops = process.env.TRUST_PROXY_HOPS || '0';
 if (!/^[01]$/.test(hops)) throw new Error('TRUST_PROXY_HOPS must be 0 or 1');
@@ -85,8 +85,13 @@ app.use('/api/auth/change-password', loginLimit);
 app.use('/api/auth', authRoutes);
 
 // Health check
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok' });
+app.get('/api/health', async (req, res, next) => {
+  try {
+    await sequelize.query('SELECT 1 FROM users LIMIT 1');
+    res.json({ status: 'ok' });
+  } catch (error) {
+    next(error);
+  }
 });
 
 // ============================================================

@@ -191,3 +191,21 @@ test('production accounts, assignment and individual file boundaries', async t =
     await call('/api/auth/login', null, { email: email('absent'), password: random() }, i < 10 ? 401 : 429);
   }
 });
+
+test('monitoring omits error text, file paths and request values', () => {
+  const { errorHandler } = require('../middleware/errorHandler');
+  const marker = random();
+  const original = console.error;
+  const events = [];
+  const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; } };
+  try {
+    console.error = entry => events.push(JSON.parse(entry));
+    errorHandler(new Error(marker), { method: 'GET', path: marker, route: { path: '/download/:id' } }, res);
+  } finally {
+    console.error = original;
+  }
+  assert.equal(res.code, 500);
+  assert.equal(events[0].event, 'request_failed');
+  assert.equal(events[0].requestId, res.body.requestId);
+  assert.ok(!JSON.stringify([events, res]).includes(marker));
+});

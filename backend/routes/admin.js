@@ -36,8 +36,9 @@ router.post('/faculty', async (req, res, next) => {
   try {
     const { name, email, password } = req.body;
 
-    if (!name || typeof email !== "string" || !validPassword(password)) {
-      return res.status(400).json({ error: 'All fields are required' });
+    if (typeof name !== 'string' || !name.trim() || typeof email !== 'string' ||
+        !/^[^@\s]+@tce\.edu$/.test(email) || !validPassword(password)) {
+      return res.status(400).json({ error: 'Provide a name, institutional email and a password of 12 or more characters (72 bytes maximum)' });
     }
 
     const existing = await User.findOne({ where: { email } });
