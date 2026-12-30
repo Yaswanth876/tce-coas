@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomBytes } = require('node:crypto');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -20,6 +20,39 @@ Object.assign(process.env, storage, {
 const app = require('../server');
 const { sequelize, User, Report } = require('../models');
 const pw = random();
+const backupDir = path.join(root, 'snapshots');
+const snapshot = (...args) => spawnSync(process.execPath, [
+  path.join(__dirname, '../scripts/backup.js'), ...args
+], { env: { ...process.env, BACKUP_DIR: backupDir } }).status;
+
+// Exercise the actual startup path with independent processes and no in-memory state.
+async function verifyAfterStart(paths, token, reportId, expected) {
+  const child = spawn(process.execPath, [path.join(__dirname, '../server.js')], {
+    env: { ...process.env, ...paths, PORT: '0', BACKUP_DIR: '' },
+    stdio: ['ignore', 'pipe', 'ignore']
+  });
+  const exit = once(child, 'exit');
+  try {
+    const line = await Promise.race([once(child.stdout, 'data'), exit]);
+    const port = String(line[0]).match(/Listening on port (\d+)/)?.[1];
+    assert.ok(port, 'Server did not start');
+    const request = route => fetch('http://127.0.0.1:' + port + route, {
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    const response = await request('/api/reports/download/' + reportId);
+    assert.equal(response.status, 200);
+    assert.ok(expected.equals(Buffer.from(await response.arrayBuffer())));
+    const courses = await (await request('/api/subjects')).json();
+    assert.equal(courses.subjects[0].files.length, 5);
+    for (const name of fs.readdirSync(storage.UPLOADS_DIR)) {
+      assert.ok(fs.readFileSync(path.join(storage.UPLOADS_DIR, name)).equals(
+        fs.readFileSync(path.join(paths.UPLOADS_DIR, name))));
+    }
+  } finally {
+    child.kill();
+    await exit;
+  }
+}
 const email = label => label + '@tce.edu';
 const bootstrap = () => spawnSync(process.execPath, [path.join(__dirname, '../scripts/create-admin.js'), email('synthetic-admin')], { input: pw }).status;
 
@@ -55,6 +88,13 @@ test('production accounts, assignment and individual file boundaries', async t =
   assert.equal(allowed.headers.get('cache-control'), 'no-store');
   const denied = await fetch(base + '/api/health', { headers: { Origin: 'https://other.example.org' } });
   assert.equal(denied.headers.get('access-control-allow-origin'), null);
+  for (const key of ['', 'x'.repeat(48), 'placeholder'.repeat(5)]) {
+    const check = spawnSync(process.execPath, ['-e', "require('./config/security')"], {
+      cwd: path.join(__dirname, '..'), env: { ...process.env, JWT_SECRET: key }
+    });
+    assert.equal(check.status, 1);
+    assert.ok(check.stderr.toString().includes('JWT_SECRET'));
+  }
   assert.equal(await User.count(), 0);
   assert.equal(bootstrap(), 0);
   assert.notEqual(bootstrap(), 0);
@@ -129,6 +169,18 @@ test('production accounts, assignment and individual file boundaries', async t =
   const result = await call('/api/reports/download/' + course.id + '/CO_ATTAINMENT_COMPLETE', a);
   fs.writeFileSync(path.join(root, 'download.xlsx'), result);
   assert.equal(fixture('verify'), 0);
+  const final = await Report.findOne({ order: [['id', 'DESC']] });
+  assert.equal(snapshot('backup'), 0);
+  const saved = path.join(backupDir, fs.readdirSync(backupDir)[0]);
+  const restored = path.join(root, 'restored');
+  assert.equal(snapshot('restore', saved, restored), 0);
+  assert.notEqual(snapshot('restore', saved, restored), 0);
+  await verifyAfterStart(storage, a, final.id, result);
+  await verifyAfterStart({
+    SQLITE_DB_PATH: path.join(restored, 'attainment.db'),
+    UPLOADS_DIR: path.join(restored, 'uploads'), OUTPUTS_DIR: path.join(restored, 'outputs')
+  }, a, final.id, result);
+  t.diagnostic('Fresh process and separate restore returned identical report bytes and five uploads');
   assert.equal((await call('/api/reports/faculty/my-reports', a)).reports.length, 3);
   await call('/api/admin/assignments/' + assignment.id, admin, undefined, 200, 'DELETE');
   await call('/api/reports/download/' + report.id, a, null, 403);

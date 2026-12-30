@@ -121,6 +121,7 @@ async function start() {
   try {
     // Sync database
     await sequelize.sync();
+    require('./scripts/backup').schedule();
     const server = app.listen(PORT, () => {
       console.log('Listening on port ' + server.address().port);
     });

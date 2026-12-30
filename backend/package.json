@@ -4,6 +4,8 @@
   "description": "Express.js backend for CO Attainment Automation System",
   "main": "server.js",
   "scripts": {
+    "backup": "node scripts/backup.js backup",
+    "restore": "node scripts/backup.js restore",
     "create-admin": "node scripts/create-admin.js",
     "start": "node server.js",
     "dev": "nodemon server.js",
