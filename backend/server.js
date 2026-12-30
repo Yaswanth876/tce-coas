@@ -44,43 +44,19 @@ app.use((req, res, next) => {
 });
 
 // CORS
-const allowedOrigins = [
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  'http://localhost:5173',
-  'http://127.0.0.1:5173'
-];
-
-if (process.env.CORS_ORIGIN) {
-  process.env.CORS_ORIGIN.split(',').forEach(origin => {
-    const trimmed = origin.trim();
-    if (trimmed && !allowedOrigins.includes(trimmed)) {
-      allowedOrigins.push(trimmed);
-    }
-  });
+const production = process.env.NODE_ENV === 'production';
+const origins = (process.env.CORS_ORIGIN || (production ? '' : 'http://localhost:3000'))
+  .split(',').map(s => s.trim());
+for (const origin of origins) {
+  let valid = false;
+  try {
+    const url = new URL(origin);
+    valid = url.origin === origin && !origin.includes('*') &&
+      (url.protocol === 'https:' || (!production && url.protocol === 'http:'));
+  } catch {}
+  if (!valid) throw new Error('CORS_ORIGIN requires explicit origins and HTTPS in production');
 }
-
-if (process.env.FRONTEND_URL) {
-  const trimmedFrontendUrl = process.env.FRONTEND_URL.trim();
-  if (trimmedFrontendUrl && !allowedOrigins.includes(trimmedFrontendUrl)) {
-    allowedOrigins.push(trimmedFrontendUrl);
-  }
-}
-
-app.use(cors({
-  origin: function (origin, callback) {
-    // Allow requests with no origin (like mobile apps or curl)
-    if (!origin) return callback(null, true);
-    
-    const isLocalhost = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
-    if (isLocalhost || allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-    
-    return callback(null, false);
-  },
-  credentials: true
-}));
+app.use(cors({ origin: origins, allowedHeaders: ['Authorization', 'Content-Type'] }));
 
 // Body parsing
 app.use(express.json({ limit: '64kb' }));

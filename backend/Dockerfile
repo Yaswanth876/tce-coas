@@ -1,37 +1,25 @@
-FROM node:20-bookworm
-
-# Install python3, pip, venv, and libreoffice
-RUN apt-get update && apt-get install -y \
-    python3 \
-    python3-pip \
-    python3-venv \
-    libreoffice \
-    --no-install-recommends \
+FROM node:22-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-venv libreoffice-calc fonts-liberation ca-certificates \
+    util-linux gosu tini make g++ libsqlite3-dev \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm_config_nodedir=/usr/local npm ci --omit=dev --no-audit --no-fund \
+    && node -e "require('sqlite3'); require('bcrypt')"
 
-# Copy package.json and install dependencies
-COPY package*.json ./
-RUN npm install
-
-# Copy Python requirements and install
+ENV NODE_ENV=production PYTHON_BIN=/opt/venv/bin/python PYTHON_STAGE_DIR=/app \
+    SOFFICE_BIN=/usr/bin/libreoffice HOME=/home/node \
+    SQLITE_DB_PATH=/var/data/attainment.db UPLOADS_DIR=/var/data/uploads OUTPUTS_DIR=/var/data/outputs
 COPY requirements.txt ./
-RUN python3 -m venv venv && ./venv/bin/pip install -r requirements.txt
+RUN python3 -m venv /opt/venv && "$PYTHON_BIN" -m pip install --no-cache-dir -r requirements.txt \
+    && "$PYTHON_BIN" -m pip check && "$PYTHON_BIN" -c "import pandas,openpyxl,xlrd,defusedxml" \
+    && gosu node libreoffice --headless --version
 
-# Copy all application code
 COPY . .
-
-# Environment variables for Render
-ENV NODE_ENV=production
-ENV PYTHON_BIN=/app/venv/bin/python
-ENV PYTHON_STAGE_DIR=/app
-ENV OUTPUTS_DIR=/app/outputs
-ENV UPLOADS_DIR=/app/uploads
-
-# Ensure directories exist
-RUN mkdir -p /app/outputs /app/uploads
-
-EXPOSE 3000
-
-CMD ["npm", "start"]
+RUN test -f data/blank.xlsx && test ! -e data/template.xlsx && test ! -e .env && test ! -e attainment.db \
+    && chmod 755 entrypoint.sh && mkdir -p /var/data
+EXPOSE 5000
+ENTRYPOINT ["tini", "--", "/app/entrypoint.sh"]
+CMD ["node", "server.js"]
