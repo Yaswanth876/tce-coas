@@ -387,7 +387,7 @@ export default function SubjectWorkspace({ user }) {
         <StageUploadCard
           title="End-sem & Parameters"
           fields={[
-            { key: "TERMINAL", label: "Terminal Marksheet (.xls)" }
+            { key: "TERMINAL", label: "Terminal Marksheet (.xls or .xlsx)" }
           ]}
           uploadedFiles={uploadedFiles}
           onUploadChange={handleUploadChange}

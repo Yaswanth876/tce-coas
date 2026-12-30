@@ -70,8 +70,8 @@ export default function Profile({ user }) {
     try {
       const data = await updateFacultyProfile(editName);
       setFacultyProfile(prev => ({ ...prev, name: data.user.full_name }));
-      localStorage.setItem("coas-user", JSON.stringify(data.user));
-      localStorage.setItem("userName", data.user.full_name || "");
+      sessionStorage.setItem("coas-user", JSON.stringify(data.user));
+      sessionStorage.setItem("userName", data.user.full_name || "");
       setSuccess("Profile updated successfully");
     } catch (err) {
       setError(err.message || "Failed to update profile.");

@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm_config_nodedir=/usr/local npm ci --omit=dev --no-audit --no-fund \
+RUN npm_config_build_from_source=true npm_config_sqlite=/usr npm_config_nodedir=/usr/local npm ci --omit=dev --no-audit --no-fund \
     && node -e "require('sqlite3'); require('bcrypt')"
 
 ENV NODE_ENV=production PYTHON_BIN=/opt/venv/bin/python PYTHON_STAGE_DIR=/app \

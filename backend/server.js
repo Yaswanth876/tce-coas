@@ -37,6 +37,11 @@ function resolveBackendPath(configuredPath, fallbackPath) {
 // ============================================================
 
 // Logging
+const { rateLimit } = require('express-rate-limit');
+const hops = process.env.TRUST_PROXY_HOPS || '0';
+if (!/^[01]$/.test(hops)) throw new Error('TRUST_PROXY_HOPS must be 0 or 1');
+app.set('trust proxy', Number(hops));
+app.use(require('helmet')({ crossOriginResourcePolicy: { policy: 'same-site' } }));
 app.disable('x-powered-by');
 app.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
@@ -70,6 +75,13 @@ ensureDir(resolveBackendPath(process.env.OUTPUTS_DIR, 'outputs'));
 // PUBLIC ROUTES (No authentication required)
 // ============================================================
 
+const loginLimit = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 10, skipSuccessfulRequests: true,
+  standardHeaders: 'draft-8', legacyHeaders: false,
+  message: { error: 'Too many attempts. Try again in 15 minutes.' }
+});
+app.use('/api/auth/login', loginLimit);
+app.use('/api/auth/change-password', loginLimit);
 app.use('/api/auth', authRoutes);
 
 // Health check
@@ -82,8 +94,12 @@ app.get('/api/health', (req, res) => {
 // ============================================================
 
 app.use('/api/subjects', authMiddleware, subjectRoutes);
-app.use('/api/uploads', authMiddleware, uploadsRoutes);
-app.use('/api/processing', authMiddleware, processingRoutes);
+const workLimit = rateLimit({
+  windowMs: 60000, limit: 30, keyGenerator: req => String(req.user.id),
+  standardHeaders: 'draft-8', legacyHeaders: false
+});
+app.use('/api/uploads', authMiddleware, workLimit, uploadsRoutes);
+app.use('/api/processing', authMiddleware, workLimit, processingRoutes);
 app.use('/api/reports', authMiddleware, reportRoutes);
 app.use('/api/configuration', authMiddleware, configRoutes);
 app.use('/api/admin', adminRoutes);

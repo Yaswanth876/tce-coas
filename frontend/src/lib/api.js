@@ -2,20 +2,24 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000
 
 const TOKEN_KEY = "coas-token";
 
+// Remove persistent credentials left by earlier releases on shared machines.
+for (const key of [TOKEN_KEY, 'token', 'coas-user', 'role', 'userId', 'userName']) {
+  localStorage.removeItem(key);
+}
+
 function getToken() {
-  return localStorage.getItem(TOKEN_KEY) || localStorage.getItem("token");
+  return sessionStorage.getItem(TOKEN_KEY);
 }
 
 function setToken(token) {
   if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
-    localStorage.setItem("token", token);
+    sessionStorage.setItem(TOKEN_KEY, token);
   }
 }
 
 function clearToken() {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem("token");
+  sessionStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem("token");
 }
 
 async function request(path, options = {}) {
@@ -43,7 +47,7 @@ async function request(path, options = {}) {
 
     if (response.status === 401) {
       clearToken();
-      localStorage.removeItem("coas-user");
+      sessionStorage.removeItem("coas-user");
       window.dispatchEvent(new CustomEvent("coas-auth-expired"));
     }
 
@@ -154,7 +158,7 @@ export async function uploadWorkspaceFile(subjectId, subjectCode, fileType, file
 
     if (response.status === 401) {
       clearToken();
-      localStorage.removeItem("coas-user");
+      sessionStorage.removeItem("coas-user");
       window.dispatchEvent(new CustomEvent("coas-auth-expired"));
     }
 
@@ -243,7 +247,7 @@ export async function downloadReportFileByOutputId(outputId, outputType = "repor
 
     if (response.status === 401) {
       clearToken();
-      localStorage.removeItem("coas-user");
+      sessionStorage.removeItem("coas-user");
       window.dispatchEvent(new CustomEvent("coas-auth-expired"));
     }
 
@@ -255,7 +259,7 @@ export async function downloadReportFileByOutputId(outputId, outputType = "repor
 }
 
 export function getProfile(email) {
-  const userRaw = localStorage.getItem("coas-user");
+  const userRaw = sessionStorage.getItem("coas-user");
   const user = userRaw ? JSON.parse(userRaw) : null;
 
   return Promise.resolve({
@@ -423,10 +427,10 @@ export async function downloadReportFile(reportId, reportName = "report") {
 
 export function logout() {
   clearToken();
-  localStorage.removeItem("coas-user");
-  localStorage.removeItem("role");
-  localStorage.removeItem("userId");
-  localStorage.removeItem("userName");
+  sessionStorage.removeItem("coas-user");
+  sessionStorage.removeItem("role");
+  sessionStorage.removeItem("userId");
+  sessionStorage.removeItem("userName");
 }
 
 export function getMe() {

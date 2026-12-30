@@ -15,7 +15,7 @@ const storage = {
 };
 Object.assign(process.env, storage, {
   JWT_SECRET: random(), NODE_ENV: 'production', CORS_ORIGIN: 'https://ui.example.org',
-  PYTHON_STAGE_DIR: path.resolve(__dirname, '..'), PYTHON_BIN: process.platform === 'win32' ? 'python' : 'python3'
+  PYTHON_STAGE_DIR: path.resolve(__dirname, '..'), PYTHON_BIN: process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3')
 });
 const app = require('../server');
 const { sequelize, User, Report } = require('../models');
@@ -49,6 +49,12 @@ test('production accounts, assignment and individual file boundaries', async t =
     return Buffer.from(await response.arrayBuffer());
   }
   const login = async name => (await call('/api/auth/login', null, { email: email(name), password: pw })).token;
+  const allowed = await fetch(base + '/api/health', { headers: { Origin: process.env.CORS_ORIGIN } });
+  assert.equal(allowed.headers.get('access-control-allow-origin'), process.env.CORS_ORIGIN);
+  assert.equal(allowed.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(allowed.headers.get('cache-control'), 'no-store');
+  const denied = await fetch(base + '/api/health', { headers: { Origin: 'https://other.example.org' } });
+  assert.equal(denied.headers.get('access-control-allow-origin'), null);
   assert.equal(await User.count(), 0);
   assert.equal(bootstrap(), 0);
   assert.notEqual(bootstrap(), 0);
@@ -80,6 +86,16 @@ test('production accounts, assignment and individual file boundaries', async t =
   await call('/api/processing/early-sem', b, subject, 403);
   assert.equal(fs.readdirSync(storage.UPLOADS_DIR).length, 0);
   await assign(second);
+  for (const name of ['../cat.xlsx', 'file.docx', 'invalid..xlsx']) {
+    await call('/api/uploads/cat1', a, workbook(name, 'cat.xlsx'), 400);
+  }
+  await call('/api/uploads/cat1', a, workbook('formula.xlsx'), 400);
+  for (const [bytes, code] of [[Buffer.from('fake'), 400], [Buffer.alloc(10485761), 413]]) {
+    const form = workbook('cat.xlsx');
+    form.set('file', new Blob([bytes]), 'cat.xlsx');
+    await call('/api/uploads/cat1', a, form, code);
+  }
+  assert.equal(fs.readdirSync(storage.UPLOADS_DIR).length, 0);
   await call('/api/uploads/cat1', a, workbook('cat.xlsx'), 201);
   await call('/api/uploads/ass1', a, workbook('assignment.xlsx'), 201);
   assert.equal((await call('/api/subjects/' + course.id, b)).subject.files.length, 0);
@@ -117,4 +133,9 @@ test('production accounts, assignment and individual file boundaries', async t =
   await call('/api/admin/assignments/' + assignment.id, admin, undefined, 200, 'DELETE');
   await call('/api/reports/download/' + report.id, a, null, 403);
   assert.equal((await call('/api/reports/faculty/my-reports', a)).reports.length, 0);
+  await call('/api/admin/faculty/' + first.id + '/reset-password', admin, { password: random() });
+  await call('/api/auth/me', a, null, 401);
+  for (let i = 0; i < 11; i++) {
+    await call('/api/auth/login', null, { email: email('absent'), password: random() }, i < 10 ? 401 : 429);
+  }
 });
