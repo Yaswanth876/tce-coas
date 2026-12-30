@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { Subject, Configuration, FacultyCourseAssignment } = require('../models');
+const { Configuration } = require('../models');
 
 const defaultConfigurationValues = {
   ep: 80.00,
@@ -13,25 +13,7 @@ const defaultConfigurationValues = {
   ela_co6: 78.00
 };
 
-async function checkCourseAssignment(userId, role, subjectId) {
-  let isAssigned = false;
-  if (role === 'admin') {
-    isAssigned = true;
-  } else {
-    const assignment = await FacultyCourseAssignment.findOne({
-      where: { faculty_id: userId, course_id: subjectId }
-    });
-    isAssigned = !!assignment;
-  }
-  if (!isAssigned) {
-    throw new Error('Forbidden');
-  }
-  const subject = await Subject.findByPk(subjectId);
-  if (!subject) {
-    throw new Error('NotFound');
-  }
-  return subject;
-}
+const { checkCourseAssignment } = require('../utils/access');
 
 /**
  * GET /api/configuration/:subject_id
@@ -42,14 +24,7 @@ router.get('/:subject_id', async (req, res, next) => {
     const { subject_id } = req.params;
     const userId = req.user.id;
 
-    let subject;
-    try {
-      subject = await checkCourseAssignment(userId, req.user.role, subject_id);
-    } catch (err) {
-      if (err.message === 'Forbidden') return res.status(403).json({ error: 'You are not assigned to this course' });
-      if (err.message === 'NotFound') return res.status(404).json({ error: 'Subject not found' });
-      throw err;
-    }
+    const subject = await checkCourseAssignment(userId, req.user.role, subject_id);
 
     const [config] = await Configuration.findOrCreate({
       where: { subject_id },
@@ -90,14 +65,7 @@ router.put('/:subject_id', async (req, res, next) => {
     const userId = req.user.id;
     const { ep, constraint, ela } = req.body;
 
-    let subject;
-    try {
-      subject = await checkCourseAssignment(userId, req.user.role, subject_id);
-    } catch (err) {
-      if (err.message === 'Forbidden') return res.status(403).json({ error: 'You are not assigned to this course' });
-      if (err.message === 'NotFound') return res.status(404).json({ error: 'Subject not found' });
-      throw err;
-    }
+    const subject = await checkCourseAssignment(userId, req.user.role, subject_id);
 
     const [config] = await Configuration.findOrCreate({
       where: { subject_id },

@@ -12,7 +12,7 @@ async function logActivity(userId, action, metadata = {}) {
       metadata: typeof metadata === 'object' ? JSON.stringify(metadata) : String(metadata)
     });
   } catch (error) {
-    console.error('Failed to log activity:', error);
+    console.error(JSON.stringify({ event: 'audit_write_failed' }));
   }
 }
 

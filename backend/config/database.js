@@ -15,7 +15,7 @@ module.exports = {
   development: {
     dialect: 'sqlite',
     storage: sqliteStoragePath,
-    logging: console.log
+    logging: false
   },
   production: {
     dialect: 'sqlite',

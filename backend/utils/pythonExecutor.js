@@ -117,11 +117,13 @@ function runPythonStage(stageName, args, timeout = 300000) {
         });
       }
 
+      const { JWT_SECRET, ...env } = process.env;
       const py = spawn(candidate.bin, [...candidate.prefixArgs, scriptPath, JSON.stringify(args)], {
         env: {
-          ...process.env,
+          ...env,
+          OPENBLAS_NUM_THREADS: "1",
+          OMP_NUM_THREADS: "1",
           PYTHONWARNINGS: process.env.PYTHONWARNINGS || 'ignore',
-          ...(process.env.TESSERACT_CMD ? { TESSERACT_CMD: process.env.TESSERACT_CMD } : {})
         }
       });
 

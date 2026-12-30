@@ -5,54 +5,11 @@
 const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcrypt');
+const { sessionVersion, jwtSecret, validPassword } = require('../config/security');
 const jwt = require('jsonwebtoken');
 const { User } = require('../models');
-const { DEV_ALLOWED_EMAILS, DEV_PASSWORD, ensureDevFacultySeed } = require('../utils/devSeed');
 const { logActivity } = require('../utils/activityLogger');
 const { authMiddleware } = require('../middleware/auth');
-
-/**
- * POST /api/auth/register
- * Register a new user
- */
-router.post('/register', async (req, res, next) => {
-  try {
-    const { email, password, full_name } = req.body;
-
-    // Validate input
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password required' });
-    }
-
-    // Check if user exists
-    const existing = await User.findOne({ where: { email } });
-    if (existing) {
-      return res.status(400).json({ error: 'Email already registered' });
-    }
-
-    // Hash password
-    const password_hash = await bcrypt.hash(password, 10);
-
-    // Create user
-    const user = await User.create({
-      email,
-      password_hash,
-      full_name: full_name || email.split('@')[0]
-    });
-
-    res.status(201).json({
-      status: 'success',
-      user: {
-        id: user.id,
-        email: user.email,
-        full_name: user.full_name,
-        role: user.role
-      }
-    });
-  } catch (error) {
-    next(error);
-  }
-});
 
 /**
  * POST /api/auth/login
@@ -62,18 +19,14 @@ router.post('/login', async (req, res, next) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || Buffer.byteLength(password) > 72) {
       return res.status(400).json({ error: 'Email and password required' });
     }
 
     // Find user
     const user = await User.findOne({ where: { email } });
-    if (!user) {
+    if (!user || !user.is_active) {
       return res.status(401).json({ error: 'Invalid credentials' });
-    }
-
-    if (!user.is_active) {
-      return res.status(401).json({ error: 'Account is deactivated' });
     }
 
     // Check password
@@ -84,71 +37,12 @@ router.post('/login', async (req, res, next) => {
 
     // Generate token
     const token = jwt.sign(
-      {
-        id: user.id,
-        email: user.email,
-        role: user.role
-      },
-      process.env.JWT_SECRET || 'dev_secret',
-      { expiresIn: '7d' }
+      { id: user.id, version: sessionVersion(user) },
+      jwtSecret,
+      { expiresIn: '1h', algorithm: 'HS256' }
     );
 
     await logActivity(user.id, 'Login');
-
-    res.json({
-      status: 'success',
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        full_name: user.full_name,
-        role: user.role
-      }
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-/**
- * POST /api/auth/dev-login
- * Development-only login for seeded faculty users
- */
-router.post('/dev-login', async (req, res, next) => {
-  try {
-    if ((process.env.NODE_ENV || 'development') === 'production') {
-      return res.status(403).json({ error: 'Dev login is disabled in production' });
-    }
-
-    const { email, password } = req.body;
-
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password required' });
-    }
-
-    if (!DEV_ALLOWED_EMAILS.has(email) || password !== DEV_PASSWORD) {
-      return res.status(401).json({ error: 'Invalid development credentials' });
-    }
-
-    await ensureDevFacultySeed();
-
-    const user = await User.findOne({ where: { email } });
-
-    if (!user.is_active) {
-      return res.status(401).json({ error: 'Account is deactivated' });
-    }
-
-    await logActivity(user.id, 'Login (Dev)');
-
-    const token = jwt.sign(
-      {
-        id: user.id,
-        email: user.email,
-        role: user.role
-      },
-      process.env.JWT_SECRET || 'dev_secret',
-      { expiresIn: '7d' }
-    );
 
     res.json({
       status: 'success',
@@ -201,8 +95,8 @@ router.post('/change-password', authMiddleware, async (req, res, next) => {
       return res.status(403).json({ error: 'You can only change your own password' });
     }
 
-    if (String(newPassword).length < 8) {
-      return res.status(400).json({ error: 'New password must be at least 8 characters' });
+    if (!validPassword(newPassword)) {
+      return res.status(400).json({ error: 'New password must be 12 or more characters and at most 72 bytes' });
     }
 
     const user = await User.findOne({ where: { email } });

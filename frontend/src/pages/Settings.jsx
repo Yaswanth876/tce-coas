@@ -58,9 +58,9 @@ export default function Settings({ user }) {
       return;
     }
 
-    if (newPassword.length < 8) {
+    if (newPassword.length < 12) {
       setMessageType("error");
-      setPasswordMessage("New password must be at least 8 characters.");
+      setPasswordMessage("New password must be at least 12 characters.");
       return;
     }
 

@@ -6,14 +6,14 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const morgan = require('morgan');
+process.umask(0o077);
+require('./config/security');
 const path = require('path');
 
 const { sequelize } = require('./models');
 const { authMiddleware } = require('./middleware/auth');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { ensureDir } = require('./utils/fileManager');
-const { ensureDevFacultySeed } = require('./utils/devSeed');
 
 // Route imports
 const authRoutes = require('./routes/auth');
@@ -36,80 +36,62 @@ function resolveBackendPath(configuredPath, fallbackPath) {
 // MIDDLEWARE SETUP
 // ============================================================
 
-// Logging
-app.use(morgan('combined'));
+// Response protections and proxy boundaries
+const { rateLimit } = require('express-rate-limit');
+const hops = process.env.TRUST_PROXY_HOPS || '0';
+if (!/^[01]$/.test(hops)) throw new Error('TRUST_PROXY_HOPS must be 0 or 1');
+app.set('trust proxy', Number(hops));
+app.use(require('helmet')({ crossOriginResourcePolicy: { policy: 'same-site' } }));
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 
 // CORS
-const allowedOrigins = [
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  'http://localhost:5173',
-  'http://127.0.0.1:5173'
-];
-
-if (process.env.CORS_ORIGIN) {
-  process.env.CORS_ORIGIN.split(',').forEach(origin => {
-    const trimmed = origin.trim();
-    if (trimmed && !allowedOrigins.includes(trimmed)) {
-      allowedOrigins.push(trimmed);
-    }
-  });
+const production = process.env.NODE_ENV === 'production';
+const origins = (process.env.CORS_ORIGIN || (production ? '' : 'http://localhost:3000'))
+  .split(',').map(s => s.trim());
+for (const origin of origins) {
+  let valid = false;
+  try {
+    const url = new URL(origin);
+    valid = url.origin === origin && !origin.includes('*') &&
+      (url.protocol === 'https:' || (!production && url.protocol === 'http:'));
+  } catch {}
+  if (!valid) throw new Error('CORS_ORIGIN requires explicit origins and HTTPS in production');
 }
-
-if (process.env.FRONTEND_URL) {
-  const trimmedFrontendUrl = process.env.FRONTEND_URL.trim();
-  if (trimmedFrontendUrl && !allowedOrigins.includes(trimmedFrontendUrl)) {
-    allowedOrigins.push(trimmedFrontendUrl);
-  }
-}
-
-app.use(cors({
-  origin: function (origin, callback) {
-    // Allow requests with no origin (like mobile apps or curl)
-    if (!origin) return callback(null, true);
-    
-    const isLocalhost = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
-    if (isLocalhost || allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-    
-    return callback(null, false);
-  },
-  credentials: true
-}));
+app.use(cors({ origin: origins, allowedHeaders: ['Authorization', 'Content-Type'] }));
 
 // Body parsing
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
+app.use(express.json({ limit: '64kb' }));
+app.use(express.urlencoded({ limit: '64kb', extended: true }));
 
 // Ensure upload/output directories exist
 ensureDir(resolveBackendPath(process.env.UPLOADS_DIR, 'uploads'));
 ensureDir(resolveBackendPath(process.env.OUTPUTS_DIR, 'outputs'));
 
-// Serve static files (for downloading reports)
-app.use('/outputs', express.static(resolveBackendPath(process.env.OUTPUTS_DIR, 'outputs')));
-app.use('/uploads', express.static(resolveBackendPath(process.env.UPLOADS_DIR, 'uploads')));
-
 // ============================================================
 // PUBLIC ROUTES (No authentication required)
 // ============================================================
 
+const loginLimit = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 10, skipSuccessfulRequests: true,
+  standardHeaders: 'draft-8', legacyHeaders: false,
+  message: { error: 'Too many attempts. Try again in 15 minutes.' }
+});
+app.use('/api/auth/login', loginLimit);
+app.use('/api/auth/change-password', loginLimit);
 app.use('/api/auth', authRoutes);
 
 // Health check
-app.get('/api/health', (req, res) => {
-  const dialect = sequelize.getDialect();
-  const database = dialect === 'sqlite'
-    ? sequelize.options.storage
-    : sequelize.config.database;
-
-  res.json({
-    status: 'ok',
-    timestamp: new Date().toISOString(),
-    uptime: process.uptime(),
-    dialect,
-    database
-  });
+app.get('/api/health', async (req, res, next) => {
+  try {
+    await sequelize.query('SELECT 1 FROM users LIMIT 1');
+    res.json({ status: 'ok' });
+  } catch (error) {
+    next(error);
+  }
 });
 
 // ============================================================
@@ -117,8 +99,12 @@ app.get('/api/health', (req, res) => {
 // ============================================================
 
 app.use('/api/subjects', authMiddleware, subjectRoutes);
-app.use('/api/uploads', authMiddleware, uploadsRoutes);
-app.use('/api/processing', authMiddleware, processingRoutes);
+const workLimit = rateLimit({
+  windowMs: 60000, limit: 30, keyGenerator: req => String(req.user.id),
+  standardHeaders: 'draft-8', legacyHeaders: false
+});
+app.use('/api/uploads', authMiddleware, workLimit, uploadsRoutes);
+app.use('/api/processing', authMiddleware, workLimit, processingRoutes);
 app.use('/api/reports', authMiddleware, reportRoutes);
 app.use('/api/configuration', authMiddleware, configRoutes);
 app.use('/api/admin', adminRoutes);
@@ -139,39 +125,23 @@ const PORT = process.env.PORT || 5000;
 async function start() {
   try {
     // Sync database
-    if (sequelize.getDialect() === 'sqlite') {
-      await sequelize.query('PRAGMA foreign_keys = OFF;');
-    }
     await sequelize.sync();
-    if (sequelize.getDialect() === 'sqlite') {
-      await sequelize.query('PRAGMA foreign_keys = ON;');
-    }
-    console.log('✓ Database synchronized');
-
-    await ensureDevFacultySeed();
-    console.log('✓ Development faculty seed ensured');
-
-    // Start server
-    app.listen(PORT, () => {
-      console.log(`✓ Server running on port ${PORT}`);
-      console.log(`✓ Mode: ${process.env.NODE_ENV || 'development'}`);
-      console.log(`✓ Uploads dir: ${resolveBackendPath(process.env.UPLOADS_DIR, 'uploads')}`);
-      console.log(`✓ Outputs dir: ${resolveBackendPath(process.env.OUTPUTS_DIR, 'outputs')}`);
-      console.log(`✓ Python stage dir: ${process.env.PYTHON_STAGE_DIR || '.'}`);
+    require('./scripts/backup').schedule();
+    const server = app.listen(PORT, () => {
+      console.log('Listening on port ' + server.address().port);
     });
+    for (const signal of ['SIGINT', 'SIGTERM']) {
+      process.once(signal, () => server.close(async () => {
+        await sequelize.close();
+        process.exit(0);
+      }));
+    }
   } catch (error) {
-    console.error('Failed to start server:', error);
+    console.error('Server startup failed. Check storage and configuration.');
     process.exit(1);
   }
 }
 
-// Handle graceful shutdown
-process.on('SIGINT', async () => {
-  console.log('\nShutting down gracefully...');
-  await sequelize.close();
-  process.exit(0);
-});
-
-start();
+if (require.main === module) start();
 
 module.exports = app;

@@ -69,12 +69,12 @@ function DashboardLayout({ user, onLogout }) {
 
 function App() {
   const [currentUser, setCurrentUser] = useState(() => {
-    const cachedUser = localStorage.getItem("coas-user");
+    const cachedUser = sessionStorage.getItem("coas-user");
     if (cachedUser) {
       try {
         return JSON.parse(cachedUser);
       } catch {
-        localStorage.removeItem("coas-user");
+        sessionStorage.removeItem("coas-user");
       }
     }
     return null;
@@ -86,15 +86,15 @@ function App() {
   };
 
   useEffect(() => {
-    const token = localStorage.getItem("token") || localStorage.getItem("coas-token");
+    const token = sessionStorage.getItem("coas-token");
     if (token) {
       getMe()
         .then((user) => {
           setCurrentUser(user);
-          localStorage.setItem("coas-user", JSON.stringify(user));
-          localStorage.setItem("role", user.role);
-          localStorage.setItem("userId", user.id);
-          localStorage.setItem("userName", user.full_name || "");
+          sessionStorage.setItem("coas-user", JSON.stringify(user));
+          sessionStorage.setItem("role", user.role);
+          sessionStorage.setItem("userId", user.id);
+          sessionStorage.setItem("userName", user.full_name || "");
         })
         .catch(() => {
           handleLogout();
@@ -114,10 +114,10 @@ function App() {
 
   const handleLogin = (user) => {
     setCurrentUser(user);
-    localStorage.setItem("coas-user", JSON.stringify(user));
-    localStorage.setItem("role", user.role);
-    localStorage.setItem("userId", user.id);
-    localStorage.setItem("userName", user.full_name || "");
+    sessionStorage.setItem("coas-user", JSON.stringify(user));
+    sessionStorage.setItem("role", user.role);
+    sessionStorage.setItem("userId", user.id);
+    sessionStorage.setItem("userName", user.full_name || "");
   };
 
   return (

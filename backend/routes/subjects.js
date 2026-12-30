@@ -88,7 +88,7 @@ router.get('/', async (req, res, next) => {
     // Get status for each subject
     const results = await Promise.all(
       subjects.map(async (s) => {
-        const status = await getSubjectStatus(s.id);
+        const status = await getSubjectStatus(s.id, req.user);
         return {
           id: s.id,
           subject_code: s.subject_code,
@@ -140,11 +140,11 @@ router.get('/:id', async (req, res, next) => {
 
     const subject = await Subject.findByPk(id);
 
-    if (!subject) {
+    if (!subject || (req.user.role !== 'admin' && subject.status === 'archived')) {
       return res.status(404).json({ error: 'Subject not found' });
     }
 
-    const status = await getSubjectStatus(id);
+    const status = await getSubjectStatus(id, req.user);
 
     res.json({
       status: 'success',
@@ -173,7 +173,7 @@ router.put('/:id', async (req, res, next) => {
 
     const subject = await Subject.findByPk(id);
 
-    if (!subject) {
+    if (!subject || (req.user.role !== 'admin' && subject.status === 'archived')) {
       return res.status(404).json({ error: 'Subject not found' });
     }
 
@@ -206,7 +206,7 @@ router.delete('/:id', async (req, res, next) => {
     const { id } = req.params;
     const subject = await Subject.findByPk(id);
 
-    if (!subject) {
+    if (!subject || (req.user.role !== 'admin' && subject.status === 'archived')) {
       return res.status(404).json({ error: 'Subject not found' });
     }
 

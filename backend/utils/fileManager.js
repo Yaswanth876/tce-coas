@@ -15,7 +15,7 @@ function deleteFile(filePath) {
       return true;
     }
   } catch (error) {
-    console.warn(`Failed to delete file ${filePath}:`, error.message);
+    console.warn('File operation failed');
   }
   return false;
 }
@@ -78,7 +78,7 @@ function cleanupOldFiles(subjectId, fileType, outputDir, keepCount = 5) {
       deleteFile(files[i].path);
     }
   } catch (error) {
-    console.warn('Cleanup error:', error.message);
+    console.warn('File operation failed');
   }
 }
 

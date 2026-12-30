@@ -6,7 +6,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
-import { devLogin } from "../lib/api";
+import { login } from "../lib/api";
 import logo from "/tce-logo.png";
 
 function Login({ onLogin }) {
@@ -37,7 +37,7 @@ function Login({ onLogin }) {
   }
 
     try {
-      const user = await devLogin(email, password);
+      const user = await login(email, password);
       onLogin?.(user);
       navigate("/");
     } catch (loginError) {
@@ -210,11 +210,7 @@ const prefersReducedMotion = useReducedMotion();
         )}
       </div>
 
-      <motion.div variants={itemVariants} className="rounded-lg border border-slate-200 bg-slate-50/80 p-3 text-xs text-slate-600">
-        <p className="font-semibold text-slate-700">Seeded Credentials</p>
-        <p>Admin: admin@tce.edu / admin123</p>
-        <p>Faculty: faculty1@tce.edu or faculty2@tce.edu (Password: tce123)</p>
-      </motion.div>
+
 
       <motion.div variants={itemVariants}>
         <Button

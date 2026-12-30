@@ -2,6 +2,7 @@
  * Authentication Middleware
  */
 
+const { sessionVersion, jwtSecret } = require('../config/security');
 const jwt = require('jsonwebtoken');
 const { User } = require('../models');
 
@@ -16,11 +17,11 @@ const authMiddleware = async (req, res, next) => {
   }
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'dev_secret');
+    const decoded = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
     
     // Check if user is active in DB
     const dbUser = await User.findByPk(decoded.id);
-    if (!dbUser || !dbUser.is_active) {
+    if (!dbUser || !dbUser.is_active || decoded.version !== sessionVersion(dbUser)) {
       return res.status(401).json({ error: 'Account is inactive or does not exist' });
     }
 

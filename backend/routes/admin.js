@@ -4,6 +4,7 @@
 
 const express = require('express');
 const router = express.Router();
+const { validPassword } = require('../config/security');
 const bcrypt = require('bcrypt');
 const { User, Subject, FacultyCourseAssignment, Report, ActivityLog, Configuration } = require('../models');
 const { authMiddleware, adminMiddleware } = require('../middleware/auth');
@@ -35,8 +36,9 @@ router.post('/faculty', async (req, res, next) => {
   try {
     const { name, email, password } = req.body;
 
-    if (!name || !email || !password) {
-      return res.status(400).json({ error: 'All fields are required' });
+    if (typeof name !== 'string' || !name.trim() || typeof email !== 'string' ||
+        !/^[^@\s]+@tce\.edu$/.test(email) || !validPassword(password)) {
+      return res.status(400).json({ error: 'Provide a name, institutional email and a password of 12 or more characters (72 bytes maximum)' });
     }
 
     const existing = await User.findOne({ where: { email } });
@@ -105,8 +107,8 @@ router.post('/faculty/:id/reset-password', async (req, res, next) => {
   try {
     const { password } = req.body;
 
-    if (!password || String(password).length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters long' });
+    if (!validPassword(password)) {
+      return res.status(400).json({ error: 'Password must be 12 or more characters and at most 72 bytes long' });
     }
 
     const faculty = await User.findOne({ where: { id: req.params.id, role: 'faculty' } });

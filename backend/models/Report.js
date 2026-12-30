@@ -66,5 +66,9 @@ module.exports = (sequelize, Sequelize) => {
     underscored: true
   });
 
+  Report.prototype.toJSON = function () {
+    const { report_file_path, ...safe } = this.get({ plain: true });
+    return safe;
+  };
   return Report;
 };

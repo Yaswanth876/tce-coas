@@ -387,7 +387,7 @@ export default function SubjectWorkspace({ user }) {
         <StageUploadCard
           title="End-sem & Parameters"
           fields={[
-            { key: "TERMINAL", label: "Terminal Marksheet (.xls)" }
+            { key: "TERMINAL", label: "Terminal Marksheet (.xls or .xlsx)" }
           ]}
           uploadedFiles={uploadedFiles}
           onUploadChange={handleUploadChange}
@@ -491,7 +491,7 @@ export default function SubjectWorkspace({ user }) {
           )}
         </StageUploadCard>
 
-        <div>
+        {user?.role === 'admin' && <div>
           <button
             type="button"
             className="btn-press inline-flex items-center gap-2 rounded-md bg-red-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-red-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/40 disabled:opacity-50"
@@ -500,7 +500,7 @@ export default function SubjectWorkspace({ user }) {
           >
             {clearingProcess ? "Clearing..." : "Clear the process"}
           </button>
-        </div>
+        </div>}
       </motion.div>
     </motion.div>
   );

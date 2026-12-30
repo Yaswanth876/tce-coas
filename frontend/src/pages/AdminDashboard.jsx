@@ -822,6 +822,8 @@ export default function AdminDashboard() {
                   <Input
                     id="fac-pass"
                     type="password"
+                    minLength={12}
+                    autoComplete="new-password"
                     required
                     value={facultyForm.password}
                     onChange={e => setFacultyForm(prev => ({ ...prev, password: e.target.value }))}
@@ -851,6 +853,8 @@ export default function AdminDashboard() {
                   <Input
                     id="reset-pass"
                     type="password"
+                    minLength={12}
+                    autoComplete="new-password"
                     required
                     value={resetForm.password}
                     onChange={e => setResetForm(prev => ({ ...prev, password: e.target.value }))}
