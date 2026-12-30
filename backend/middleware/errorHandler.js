@@ -1,53 +1,18 @@
-/**
- * Global Error Handling Middleware
- */
+const { randomUUID } = require('node:crypto');
 
-/**
- * Error handler middleware - must be last
- */
-const errorHandler = (err, req, res, next) => {
-  console.error('Error:', err);
+function errorHandler(err, req, res, next) {
+  const status = Number.isInteger(err.status) && err.status >= 400 && err.status < 500
+    ? err.status : ['SequelizeValidationError', 'SequelizeUniqueConstraintError'].includes(err.name) ? 400 : 500;
+  const requestId = randomUUID();
+  if (status >= 500) console.error(JSON.stringify({
+    event: 'request_failed', status, requestId, route: req.route?.path || 'unmatched', method: req.method
+  }));
+  if (res.headersSent) return res.destroy();
+  const messages = { 400: 'Invalid input', 403: 'Access denied', 404: 'Not found', 413: 'Request too large' };
+  res.status(status).json({ error: messages[status] || 'Request failed', requestId });
+}
 
-  // Validation errors
-  if (err.name === 'ValidationError') {
-    return res.status(400).json({
-      error: 'Validation failed',
-      details: err.errors
-    });
-  }
-
-  // Database errors
-  if (err.name === 'SequelizeUniqueConstraintError') {
-    return res.status(400).json({
-      error: 'Duplicate entry',
-      field: err.fields
-    });
-  }
-
-  // Not found
-  if (err.status === 404) {
-    return res.status(404).json({
-      error: err.message || 'Resource not found'
-    });
-  }
-
-  // Default error
-  res.status(err.status || 500).json({
-    error: err.message || 'Internal server error',
-    ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
-  });
-};
-
-/**
- * 404 handler - convert to error
- */
-const notFoundHandler = (req, res, next) => {
-  const error = new Error(`Route not found: ${req.method} ${req.path}`);
-  error.status = 404;
-  next(error);
-};
-
-module.exports = {
-  errorHandler,
-  notFoundHandler
-};
+function notFoundHandler(req, res) {
+  res.status(404).json({ error: 'Not found' });
+}
+module.exports = { errorHandler, notFoundHandler };

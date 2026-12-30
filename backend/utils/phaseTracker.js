@@ -7,10 +7,11 @@ const { Subject, File, Configuration, IntermediateOutput } = require('../models'
 /**
  * Get complete subject status including phase and files
  */
-async function getSubjectStatus(subjectId) {
+async function getSubjectStatus(subjectId, user) {
   const subject = await Subject.findByPk(subjectId, {
     include: [
-      { association: 'files', as: 'files' },
+      { association: 'files', as: 'files', required: false,
+        where: user && user.role !== 'admin' ? { uploaded_by: user.id } : {} },
       { association: 'configuration', as: 'configuration' }
     ]
   });

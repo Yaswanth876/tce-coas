@@ -6,7 +6,8 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const morgan = require('morgan');
+process.umask(0o077);
+require('./config/security');
 const path = require('path');
 
 const { sequelize } = require('./models');
@@ -36,7 +37,11 @@ function resolveBackendPath(configuredPath, fallbackPath) {
 // ============================================================
 
 // Logging
-app.use(morgan('combined'));
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 
 // CORS
 const allowedOrigins = [
@@ -78,16 +83,12 @@ app.use(cors({
 }));
 
 // Body parsing
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
+app.use(express.json({ limit: '64kb' }));
+app.use(express.urlencoded({ limit: '64kb', extended: true }));
 
 // Ensure upload/output directories exist
 ensureDir(resolveBackendPath(process.env.UPLOADS_DIR, 'uploads'));
 ensureDir(resolveBackendPath(process.env.OUTPUTS_DIR, 'outputs'));
-
-// Serve static files (for downloading reports)
-app.use('/outputs', express.static(resolveBackendPath(process.env.OUTPUTS_DIR, 'outputs')));
-app.use('/uploads', express.static(resolveBackendPath(process.env.UPLOADS_DIR, 'uploads')));
 
 // ============================================================
 // PUBLIC ROUTES (No authentication required)
@@ -97,18 +98,7 @@ app.use('/api/auth', authRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {
-  const dialect = sequelize.getDialect();
-  const database = dialect === 'sqlite'
-    ? sequelize.options.storage
-    : sequelize.config.database;
-
-  res.json({
-    status: 'ok',
-    timestamp: new Date().toISOString(),
-    uptime: process.uptime(),
-    dialect,
-    database
-  });
+  res.json({ status: 'ok' });
 });
 
 // ============================================================
@@ -138,37 +128,22 @@ const PORT = process.env.PORT || 5000;
 async function start() {
   try {
     // Sync database
-    if (sequelize.getDialect() === 'sqlite') {
-      await sequelize.query('PRAGMA foreign_keys = OFF;');
-    }
     await sequelize.sync();
-    if (sequelize.getDialect() === 'sqlite') {
-      await sequelize.query('PRAGMA foreign_keys = ON;');
-    }
-    console.log('✓ Database synchronized');
-
-
-    // Start server
-    app.listen(PORT, () => {
-      console.log(`✓ Server running on port ${PORT}`);
-      console.log(`✓ Mode: ${process.env.NODE_ENV || 'development'}`);
-      console.log(`✓ Uploads dir: ${resolveBackendPath(process.env.UPLOADS_DIR, 'uploads')}`);
-      console.log(`✓ Outputs dir: ${resolveBackendPath(process.env.OUTPUTS_DIR, 'outputs')}`);
-      console.log(`✓ Python stage dir: ${process.env.PYTHON_STAGE_DIR || '.'}`);
+    const server = app.listen(PORT, () => {
+      console.log('Listening on port ' + server.address().port);
     });
+    for (const signal of ['SIGINT', 'SIGTERM']) {
+      process.once(signal, () => server.close(async () => {
+        await sequelize.close();
+        process.exit(0);
+      }));
+    }
   } catch (error) {
-    console.error('Failed to start server:', error);
+    console.error('Server startup failed. Check storage and configuration.');
     process.exit(1);
   }
 }
 
-// Handle graceful shutdown
-process.on('SIGINT', async () => {
-  console.log('\nShutting down gracefully...');
-  await sequelize.close();
-  process.exit(0);
-});
-
-start();
+if (require.main === module) start();
 
 module.exports = app;

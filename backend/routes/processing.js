@@ -7,41 +7,20 @@ const router = express.Router();
 const path = require('path');
 const { Op } = require('sequelize');
 
-const { Subject, File, Configuration, ProcessingLog, FacultyCourseAssignment, Report } = require('../models');
+const { File, Configuration, ProcessingLog, Report } = require('../models');
 const { runStage3, runStage4, runPythonStage } = require('../utils/pythonExecutor');
-const { fileExists } = require('../utils/fileManager');
+
 const { logActivity } = require('../utils/activityLogger');
 const { updateSubjectPhase } = require('../utils/phaseTracker');
 const { recalculateExcelFormulas } = require('../utils/excelRecalculator');
 
-function resolveOutputsDir() {
-  const configured = process.env.OUTPUTS_DIR || 'outputs';
-  return path.isAbsolute(configured) ? configured : path.resolve(__dirname, '..', configured);
-}
+const { randomUUID } = require('node:crypto');
 
-async function checkCourseAssignment(userId, role, subjectId) {
-  let isAssigned = false;
-  if (role === 'admin') {
-    isAssigned = true;
-  } else {
-    const assignment = await FacultyCourseAssignment.findOne({
-      where: { faculty_id: userId, course_id: subjectId }
-    });
-    isAssigned = !!assignment;
-  }
-  if (!isAssigned) {
-    throw new Error('Forbidden');
-  }
-  const subject = await Subject.findByPk(subjectId);
-  if (!subject) {
-    throw new Error('NotFound');
-  }
-  return subject;
-}
+const { checkCourseAssignment, storedFile, uploads, outputs } = require('../utils/access');
 
-const getFile = async (subject_id, file_type) => {
+const getFile = async (uploaded_by, subject_id, file_type) => {
   return await File.findOne({
-    where: { subject_id, file_type },
+    where: { uploaded_by, subject_id, file_type },
     order: [['created_at', 'DESC'], ['id', 'DESC']]
   });
 };
@@ -53,10 +32,10 @@ router.post('/early-sem', async (req, res, next) => {
     const userId = req.user.id;
     let subject = await checkCourseAssignment(userId, req.user.role, subject_id);
 
-    const cat1 = await getFile(subject_id, 'CAT1_MARKS');
-    const ass1 = await getFile(subject_id, 'ASS1');
+    const cat1 = await getFile(userId, subject_id, 'CAT1_MARKS');
+    const ass1 = await getFile(userId, subject_id, 'ASS1');
 
-    if (!cat1 || !ass1 || !fileExists(cat1.file_path) || !fileExists(ass1.file_path)) {
+    if (!cat1 || !ass1 || !storedFile(uploads, cat1.file_path) || !storedFile(uploads, ass1.file_path)) {
       return res.status(400).json({ error: 'CAT1 and ASS1 files required and must exist' });
     }
 
@@ -65,9 +44,9 @@ router.post('/early-sem', async (req, res, next) => {
       input_files: JSON.stringify([cat1.file_path, ass1.file_path])
     });
 
-    const outputsDir = resolveOutputsDir();
-    const stage3Path = path.join(outputsDir, `EARLY_SEM_STAGE3_${subject_id}_${Date.now()}.xlsx`);
-    const reportPath = path.join(outputsDir, `EARLY_SEM_REPORT_${subject_id}_${Date.now()}.xlsx`);
+    const outputsDir = outputs;
+    const stage3Path = path.join(outputsDir, `EARLY_SEM_STAGE3_${subject_id}_${randomUUID()}.xlsx`);
+    const reportPath = path.join(outputsDir, `EARLY_SEM_REPORT_${subject_id}_${randomUUID()}.xlsx`);
 
     const stage3Result = await runStage3({
       phase: 'early',
@@ -99,13 +78,7 @@ router.post('/early-sem', async (req, res, next) => {
 
     if (stage4Result.status !== 'ok') throw new Error(stage4Result.message);
 
-    try {
-      await recalculateExcelFormulas(reportPath);
-    } catch (recalcError) {
-      console.warn('Excel recalculation failed:', recalcError.message);
-      // Depending on requirements, we can throw or just log. We'll throw to ensure error is caught.
-      throw new Error('Failed to recalculate Excel formulas: ' + recalcError.message);
-    }
+    await recalculateExcelFormulas(reportPath);
 
     await Report.create({
       faculty_id: userId, course_id: subject_id,
@@ -116,7 +89,7 @@ router.post('/early-sem', async (req, res, next) => {
     await updateSubjectPhase(subject_id, 1);
     await log.update({ status: 'completed', output_file: reportPath, execution_time_ms: Date.now() - startTime, completed_at: new Date() });
 
-    res.json({ status: 'success', output_path: reportPath });
+    res.json({ status: 'success' });
   } catch (err) {
     next(err);
   }
@@ -129,16 +102,16 @@ router.post('/mid-sem', async (req, res, next) => {
     const userId = req.user.id;
     let subject = await checkCourseAssignment(userId, req.user.role, subject_id);
 
-    const cat2 = await getFile(subject_id, 'CAT2_MARKS');
-    const ass2 = await getFile(subject_id, 'ASS2');
+    const cat2 = await getFile(userId, subject_id, 'CAT2_MARKS');
+    const ass2 = await getFile(userId, subject_id, 'ASS2');
 
     // Need previous early-sem report as template for mid-sem
     const previousReport = await Report.findOne({
-      where: { course_id: subject_id, report_name: { [Op.like]: '%EARLY_SEM_REPORT%' } },
+      where: { faculty_id: userId, course_id: subject_id, report_name: { [Op.like]: '%EARLY_SEM_REPORT%' } },
       order: [['generated_at', 'DESC']]
     });
 
-    if (!cat2 || !ass2 || !previousReport || !fileExists(cat2.file_path) || !fileExists(ass2.file_path) || !fileExists(previousReport.report_file_path)) {
+    if (!cat2 || !ass2 || !previousReport || !storedFile(uploads, cat2.file_path) || !storedFile(uploads, ass2.file_path) || !storedFile(outputs, previousReport.report_file_path)) {
       return res.status(400).json({ error: 'CAT2, ASS2, and early sem report required' });
     }
 
@@ -147,9 +120,9 @@ router.post('/mid-sem', async (req, res, next) => {
       input_files: JSON.stringify([cat2.file_path, ass2.file_path, previousReport.report_file_path])
     });
 
-    const outputsDir = resolveOutputsDir();
-    const stage3Path = path.join(outputsDir, `MID_SEM_STAGE3_${subject_id}_${Date.now()}.xlsx`);
-    const reportPath = path.join(outputsDir, `MID_SEM_REPORT_${subject_id}_${Date.now()}.xlsx`);
+    const outputsDir = outputs;
+    const stage3Path = path.join(outputsDir, `MID_SEM_STAGE3_${subject_id}_${randomUUID()}.xlsx`);
+    const reportPath = path.join(outputsDir, `MID_SEM_REPORT_${subject_id}_${randomUUID()}.xlsx`);
 
     const stage3Result = await runStage3({
       phase: 'mid',
@@ -182,12 +155,7 @@ router.post('/mid-sem', async (req, res, next) => {
 
     if (stage4Result.status !== 'ok') throw new Error(stage4Result.message);
 
-    try {
-      await recalculateExcelFormulas(reportPath);
-    } catch (recalcError) {
-      console.warn('Excel recalculation failed:', recalcError.message);
-      throw new Error('Failed to recalculate Excel formulas: ' + recalcError.message);
-    }
+    await recalculateExcelFormulas(reportPath);
 
     await Report.create({
       faculty_id: userId, course_id: subject_id,
@@ -198,7 +166,7 @@ router.post('/mid-sem', async (req, res, next) => {
     await updateSubjectPhase(subject_id, 2);
     await log.update({ status: 'completed', output_file: reportPath, execution_time_ms: Date.now() - startTime, completed_at: new Date() });
 
-    res.json({ status: 'success', output_path: reportPath });
+    res.json({ status: 'success' });
   } catch (err) {
     next(err);
   }
@@ -210,8 +178,8 @@ router.post('/terminal-preview', async (req, res, next) => {
     const userId = req.user.id;
     let subject = await checkCourseAssignment(userId, req.user.role, subject_id);
 
-    const terminal = await getFile(subject_id, 'TERMINAL');
-    if (!terminal || !fileExists(terminal.file_path)) {
+    const terminal = await getFile(userId, subject_id, 'TERMINAL');
+    if (!terminal || !storedFile(uploads, terminal.file_path)) {
       return res.status(400).json({ error: 'Terminal marks file required' });
     }
 
@@ -237,13 +205,13 @@ router.post('/terminal', async (req, res, next) => {
     const userId = req.user.id;
     let subject = await checkCourseAssignment(userId, req.user.role, subject_id);
 
-    const terminal = await getFile(subject_id, 'TERMINAL');
+    const terminal = await getFile(userId, subject_id, 'TERMINAL');
     const previousReport = await Report.findOne({
-      where: { course_id: subject_id, report_name: { [Op.like]: '%MID_SEM_REPORT%' } },
+      where: { faculty_id: userId, course_id: subject_id, report_name: { [Op.like]: '%MID_SEM_REPORT%' } },
       order: [['generated_at', 'DESC']]
     });
 
-    if (!terminal || !previousReport || !fileExists(terminal.file_path) || !fileExists(previousReport.report_file_path)) {
+    if (!terminal || !previousReport || !storedFile(uploads, terminal.file_path) || !storedFile(outputs, previousReport.report_file_path)) {
       return res.status(400).json({ error: 'Terminal marks and mid sem report required' });
     }
 
@@ -252,9 +220,9 @@ router.post('/terminal', async (req, res, next) => {
       input_files: JSON.stringify([terminal.file_path, previousReport.report_file_path])
     });
 
-    const outputsDir = resolveOutputsDir();
-    const stage3Path = path.join(outputsDir, `TERMINAL_STAGE3_${subject_id}_${Date.now()}.xlsx`);
-    const reportPath = path.join(outputsDir, `TERMINAL_REPORT_${subject_id}_${Date.now()}.xlsx`);
+    const outputsDir = outputs;
+    const stage3Path = path.join(outputsDir, `TERMINAL_STAGE3_${subject_id}_${randomUUID()}.xlsx`);
+    const reportPath = path.join(outputsDir, `TERMINAL_REPORT_${subject_id}_${randomUUID()}.xlsx`);
 
     const stage3Result = await runStage3({
       phase: 'terminal',
@@ -282,17 +250,12 @@ router.post('/terminal', async (req, res, next) => {
       ep: config?.ep !== undefined && config?.ep !== null ? parseFloat(config.ep) : 80,
       constraint: config?.constraint_value !== undefined && config?.constraint_value !== null ? parseFloat(config.constraint_value) : 79.99,
       ela,
-      terminalPercentage: selected_percentage ? parseFloat(selected_percentage) : null
+      terminalPercentage: selected_percentage != null ? parseFloat(selected_percentage) : null
     });
 
     if (stage4Result.status !== 'ok') throw new Error(stage4Result.message);
 
-    try {
-      await recalculateExcelFormulas(reportPath);
-    } catch (recalcError) {
-      console.warn('Excel recalculation failed:', recalcError.message);
-      throw new Error('Failed to recalculate Excel formulas: ' + recalcError.message);
-    }
+    await recalculateExcelFormulas(reportPath);
 
     await Report.create({
       faculty_id: userId, course_id: subject_id,
@@ -303,7 +266,7 @@ router.post('/terminal', async (req, res, next) => {
     await updateSubjectPhase(subject_id, 3);
     await log.update({ status: 'completed', output_file: reportPath, execution_time_ms: Date.now() - startTime, completed_at: new Date() });
 
-    res.json({ status: 'success', output_path: reportPath });
+    res.json({ status: 'success' });
   } catch (err) {
     next(err);
   }

@@ -4,32 +4,17 @@
 
 const express = require('express');
 const router = express.Router();
-const { Subject, File, FacultyCourseAssignment } = require('../models');
+const { File } = require('../models');
 const { uploadErrorHandler } = require('../middleware/upload');
-const { getFileSizeMB, deleteFile } = require('../utils/fileManager');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
 const { logActivity } = require('../utils/activityLogger');
 
-async function checkCourseAssignment(userId, role, subjectId) {
-  let isAssigned = false;
-  if (role === 'admin') {
-    isAssigned = true;
-  } else {
-    const assignment = await FacultyCourseAssignment.findOne({
-      where: { faculty_id: userId, course_id: subjectId }
-    });
-    isAssigned = !!assignment;
-  }
-  if (!isAssigned) {
-    throw new Error('Forbidden');
-  }
-  const subject = await Subject.findByPk(subjectId);
-  if (!subject) {
-    throw new Error('NotFound');
-  }
-  return subject;
-}
+const { checkCourseAssignment, uploads } = require('../utils/access');
 
 const handleUpload = (fileType) => async (req, res, next) => {
+  let pending;
   try {
     const { subject_id } = req.body;
     const userId = req.user.id;
@@ -38,27 +23,30 @@ const handleUpload = (fileType) => async (req, res, next) => {
       return res.status(400).json({ error: 'Subject ID and file required' });
     }
 
-    try {
-      await checkCourseAssignment(userId, req.user.role, subject_id);
-    } catch (err) {
-      if (err.message === 'Forbidden') return res.status(403).json({ error: 'You are not assigned to this course' });
-      if (err.message === 'NotFound') return res.status(404).json({ error: 'Subject not found' });
-      throw err;
-    }
+    await checkCourseAssignment(userId, req.user.role, subject_id);
 
-    const fileSizeMB = getFileSizeMB(req.file.path);
+    const extension = path.extname(req.file.originalname).toLowerCase();
+    if (extension === '.xls' && fileType !== 'TERMINAL') {
+      return res.status(400).json({ error: 'CAT and assignment files must be XLSX' });
+    }
+    const filename = randomUUID() + extension;
+    const destination = path.join(uploads, filename);
+    await fs.writeFile(destination, req.file.buffer, { flag: 'wx', mode: 0o600 });
+    pending = destination;
+    const fileSizeMB = (req.file.size / (1024 * 1024)).toFixed(2);
 
     const fileRecord = await File.create({
       subject_id,
       file_type: fileType,
       original_filename: req.file.originalname,
-      stored_filename: req.file.filename,
-      file_path: req.file.path,
+      stored_filename: filename,
+      file_path: destination,
       file_size: fileSizeMB,
       uploaded_by: userId,
       processing_status: 'pending'
     });
 
+    pending = null;
     await logActivity(userId, 'File Upload', { course_id: subject_id, file_type: fileType });
 
     res.status(201).json({
@@ -66,13 +54,12 @@ const handleUpload = (fileType) => async (req, res, next) => {
       file: {
         id: fileRecord.id,
         file_type: fileRecord.file_type,
-        stored_filename: fileRecord.stored_filename,
         file_size: fileSizeMB,
         processing_status: 'pending'
       }
     });
   } catch (error) {
-    if (req.file) deleteFile(req.file.path);
+    if (pending) await fs.unlink(pending).catch(() => console.error('Upload cleanup failed'));
     next(error);
   }
 };

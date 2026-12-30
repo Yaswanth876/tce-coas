@@ -85,4 +85,3 @@ CREATE INDEX idx_files_file_type ON files(file_type);
 CREATE INDEX idx_files_status ON files(processing_status);
 
 CREATE INDEX idx_logs_subject ON processing_logs(subject_id);
-
