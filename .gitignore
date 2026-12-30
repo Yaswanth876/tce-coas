@@ -64,3 +64,23 @@ backend/outputs/
 backend/uploads/
 *.xlsx
 *.docx
+
+# Private input, recordings, local databases and archives
+/Inputs/
+/Demo/
+/data/
+/frontend/dev-log.txt
+/backend/create_test_data.py
+*.xls
+*.xlsm
+*.db-*
+*.sqlite-*
+*.sqlite3-*
+*.bak
+*.zip
+*.tar*
+*.mp4
+*.key
+/backups/
+/backend/backups/
+!/backend/data/blank.xlsx

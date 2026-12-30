@@ -13,7 +13,6 @@ const { sequelize } = require('./models');
 const { authMiddleware } = require('./middleware/auth');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { ensureDir } = require('./utils/fileManager');
-const { ensureDevFacultySeed } = require('./utils/devSeed');
 
 // Route imports
 const authRoutes = require('./routes/auth');
@@ -148,8 +147,6 @@ async function start() {
     }
     console.log('✓ Database synchronized');
 
-    await ensureDevFacultySeed();
-    console.log('✓ Development faculty seed ensured');
 
     // Start server
     app.listen(PORT, () => {

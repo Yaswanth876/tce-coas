@@ -56,3 +56,5 @@ test_*.docx
 /uploads/
 *.xlsx
 *.docx
+
+!data/blank.xlsx

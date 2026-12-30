@@ -59,30 +59,11 @@ async function request(path, options = {}) {
   return response.json();
 }
 
-export function devLogin(email, password) {
+export function login(email, password) {
   return request("/api/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   })
-    .catch(async (error) => {
-      if (password !== "tce123") {
-        throw error;
-      }
-
-      await request("/api/auth/register", {
-        method: "POST",
-        body: JSON.stringify({
-          email,
-          password,
-          full_name: email.split("@")[0],
-        }),
-      });
-
-      return request("/api/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
-    })
     .then((data) => {
       setToken(data.token);
       return data.user;

@@ -4,6 +4,7 @@
   "description": "Express.js backend for CO Attainment Automation System",
   "main": "server.js",
   "scripts": {
+    "create-admin": "node scripts/create-admin.js",
     "start": "node server.js",
     "dev": "nodemon server.js",
     "migrate": "npx sequelize-cli db:migrate",

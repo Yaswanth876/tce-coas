@@ -268,7 +268,7 @@ def process_assignment(
 
 def resolve_default_template_path():
     script_dir = os.path.dirname(os.path.abspath(__file__))
-    candidate = os.path.join(script_dir, "data", "template.xlsx")
+    candidate = os.path.join(script_dir, "data", "blank.xlsx")
     normalized = os.path.normpath(candidate)
     if os.path.exists(normalized):
         return normalized
