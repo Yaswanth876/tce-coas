@@ -69,6 +69,8 @@ test('production accounts, assignment and individual file boundaries', async t =
     const form = body instanceof FormData;
     const response = await fetch(base + route, {
       method, headers: {
+        // Synchronous fixture conversions can exceed the server's idle socket timeout.
+        Connection: 'close',
         ...(token && { Authorization: 'Bearer ' + token }),
         ...(!form && { 'Content-Type': 'application/json' })
       }, body: form ? body : body ? JSON.stringify(body) : undefined
@@ -191,9 +193,9 @@ test('production accounts, assignment and individual file boundaries', async t =
   const office = process.env.SOFFICE_BIN || (process.platform === 'win32'
     ? 'C:\\Program Files\\LibreOffice\\program\\soffice.com' : 'libreoffice');
   const profile = require('node:url').pathToFileURL(path.join(root, 'profile')).href;
-  const conversion = spawnSync(office, ['-env:UserInstallation=' + profile, '--headless',
+  const convert = require('node:util').promisify(require('node:child_process').execFile);
+  await convert(office, ['-env:UserInstallation=' + profile, '--headless',
     '--convert-to', 'xls', '--outdir', root, path.join(root, 'terminal.xlsx')], { timeout: 60000 });
-  assert.equal(conversion.status, 0);
   await call('/api/uploads/cat1', b, workbook('terminal.xls'), 400);
   await call('/api/uploads/terminal', b, workbook('terminal.xls'), 201);
   assert.equal((await call('/api/processing/terminal-preview', b, subject)).data.percentages.A, 50);
